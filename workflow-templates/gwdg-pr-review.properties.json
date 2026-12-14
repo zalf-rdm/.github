@@ -2,5 +2,5 @@
   "name": "GWDG PR Review",
   "description": "Review a pull request on demand with the GWDG AcademicCloud API when someone comments /review.",
   "iconName": "octicon comment-discussion",
-  "categories": ["Code quality", "Automation"]
+  "categories": ["code-review", "Automation"]
 }
