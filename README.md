@@ -13,7 +13,10 @@ batches inline findings into a single review notification.
 
 ### Enable it in a repository
 
-Add `.github/workflows/gwdg-pr-review.yml` to the repository:
+The quickest way is the organization starter workflow: in the repository, open
+**Actions → New workflow** and choose **GWDG PR Review**.
+
+To add it manually, create `.github/workflows/gwdg-pr-review.yml`:
 
 ```yaml
 name: GWDG PR Review
