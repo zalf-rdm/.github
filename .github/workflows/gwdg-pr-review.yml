@@ -1,0 +1,108 @@
+name: GWDG PR Review
+
+# Reusable workflow for the GWDG AcademicCloud pull request review.
+#
+# Call it from a repository's own `.github/workflows/` file (see README.md for
+# the caller snippet). A caller is required because an `issue_comment` event
+# only triggers workflows in the repository where the comment was posted;
+# organization-wide required workflows support `pull_request` events only.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: "Pull request number (only needed for workflow_dispatch callers)"
+        required: false
+        type: string
+        default: ""
+      model:
+        description: "Model id, see https://chat-ai.academiccloud.de/v1/models"
+        required: false
+        type: string
+        default: ""
+      tooling-ref:
+        description: "Ref of zalf-rdm/.github to load the review scripts from"
+        required: false
+        type: string
+        default: "main"
+      max-inline-comments:
+        description: "Maximum number of inline comments per run"
+        required: false
+        type: number
+        default: 5
+      min-inline-severity:
+        description: "Lowest severity posted inline: low, medium, or high"
+        required: false
+        type: string
+        default: "medium"
+    secrets:
+      ACADEMICCLOUD_API_KEY:
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.pr != '') ||
+      (github.event.issue.pull_request != null &&
+       github.event.issue.state == 'open' &&
+       github.event.comment.user.type != 'Bot' &&
+       startsWith(github.event.comment.body, '/review') &&
+       (github.event.comment.author_association == 'OWNER' ||
+        github.event.comment.author_association == 'MEMBER' ||
+        github.event.comment.author_association == 'COLLABORATOR'))
+    # Supersede in-flight reviews when /review is requested again so only the
+    # latest request runs.
+    concurrency:
+      group: ${{ github.workflow }}-pr-${{ inputs.pr || github.event.issue.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    env:
+      # Precedence: caller input, caller/org variable GWDG_REVIEW_MODEL, default.
+      GWDG_MODEL: >-
+        ${{ inputs.model != '' && inputs.model
+            || vars.GWDG_REVIEW_MODEL != '' && vars.GWDG_REVIEW_MODEL
+            || 'deepseek-v4.1-flash-1017' }}
+      PR_NUMBER: ${{ inputs.pr || github.event.issue.number }}
+    steps:
+      # Run the tooling from this repository, never from the pull request head:
+      # issue_comment runs with repository secrets and PR code must not execute.
+      - name: Check out review tooling
+        uses: actions/checkout@v4
+        with:
+          repository: zalf-rdm/.github
+          ref: ${{ inputs.tooling-ref }}
+          path: .gwdg-review
+
+      - name: Collect pull request diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > pr.diff
+
+      - name: Request review from GWDG AcademicCloud
+        env:
+          ACADEMICCLOUD_API_KEY: ${{ secrets.ACADEMICCLOUD_API_KEY }}
+          DIFF_PATH: pr.diff
+          REVIEW_PATH: review.md
+          FINDINGS_PATH: findings.json
+        run: python3 .gwdg-review/.github/scripts/gwdg_pr_review.py
+
+      # The full review goes into one sticky comment that is updated in place;
+      # actionable findings are submitted together as one review. GitHub sends
+      # one notification per review instead of one per finding, and repeated
+      # /review runs replace the previous inline comments.
+      - name: Publish review
+        if: hashFiles('review.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr || github.event.issue.number }}
+          DIFF_PATH: pr.diff
+          REVIEW_PATH: review.md
+          FINDINGS_PATH: findings.json
+          MAX_INLINE_COMMENTS: ${{ inputs.max-inline-comments }}
+          MIN_INLINE_SEVERITY: ${{ inputs.min-inline-severity }}
+        run: python3 .gwdg-review/.github/scripts/post_review_comments.py
