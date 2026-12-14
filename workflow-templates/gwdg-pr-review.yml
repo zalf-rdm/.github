@@ -1,0 +1,14 @@
+name: GWDG PR Review
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  review:
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    uses: zalf-rdm/.github/.github/workflows/gwdg-pr-review.yml@main
+    secrets: inherit
